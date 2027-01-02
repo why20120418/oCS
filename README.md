@@ -1,6 +1,8 @@
+<p align="center"><img src="art/icon-256.png" width="96" alt="oCS"></p>
+
 # oCS（o2418's Call Script）
 
-**办公室呼叫班级系统** · 当前版本 **v1.3**
+**办公室呼叫班级系统** · 当前版本 **v1.4**
 
 > 用于教学环境中老师向班班通（教室多媒体）设备发送通知的、基于 TinyWebDB 服务器的工具。
 
@@ -10,13 +12,14 @@
 ## 特性
 
 * 🖥 **三种客户端**：网页发送端（单文件 HTML）、桌面接收端（Windows 托盘程序）、网页接收端（单文件 HTML）
-* ☁️ **轻量存储**：基于 TinyWebDB（`tinywebdb.appinventor.space`），无需自建服务器
+* ☁️ **轻量存储**：兼容 TinyWebDB 协议——默认用官方免费服务（`tinywebdb.appinventor.space`），也可配置任何自建 / 第三方 TinyWebDB 服务器（浏览器端需服务器支持跨域）
 * 📢 **呼叫墙**：多条通知同时显示（桌面端同一窗口内堆叠卡片；网页端多卡片），互不排队
 * ⏰ **强制显示**：指定时长内不可关闭，时间到后卡片保留、转为可手动关闭
 * ✍️ **仅展示模式**：时长留空或 0 的呼叫随时可手动关闭、不自动消失
 * 🔁 **可靠回写**：展示后立即回写 `show=1`（读回校验 + 重试 + 串行化），不重复弹
 * 🧹 **自动清理**：已展示超过 24 小时 / 超出最近 100 条的旧条目自动清理
 * 📥 **配置导入导出**：三端配置文件互通，一次配置多机复用
+* ✍️ **带格式文本**：Minecraft § 渲染——`§0`-`§9`/`§a`-`§f` 十六色、`§l` 粗体、`§o` 斜体、`§n` 下划线、`§m` 删除线、`§k` 乱码（实时滚动）、`§r` 重置；发送端实时预览，三端渲染一致，老版本接收端原样显示（向后兼容）
 * 🛡 **安全**：密钥不写入日志、只发送给用户自行配置的 TinyWebDB 服务器
 
 ## 目录结构
@@ -35,10 +38,14 @@ oCS/
 
 ## 快速开始
 
-### ① 申请数据库
+### ① 准备数据存储
 
-打开 [tinywebdb.appinventor.space](https://tinywebdb.appinventor.space) 注册并申请数据库地址，
+最简单的方式：打开 [tinywebdb.appinventor.space](https://tinywebdb.appinventor.space) 注册并申请数据库地址，
 得到**用户名**和**密钥**（secret）。网站提供共享测试账号（用户名 `share`、密钥 `everyone`），可先走通流程。
+
+也可以使用任何兼容 TinyWebDB 协议的服务器（含自建）：把三端配置里的服务器地址换成自己的即可，
+协议见下文「通信协议」。浏览器端（发送端 / 网页接收端）要求服务器返回跨域头
+（`Access-Control-Allow-Origin: *`）；桌面接收端无此要求。
 
 ### ② 部署桌面接收端（教室电脑）
 
@@ -219,7 +226,7 @@ powershell -ExecutionPolicy Bypass -File tools\\test-v13.ps1 -ExeDir D:\\oCS接�
 |现象|处理|
 |-|-|
 |发送/接收报 HTTP 404|用户名或密钥不对，检查连接配置|
-|请求超时|检查能否访问 tinywebdb.appinventor.space|
+|请求超时|检查能否访问你配置的数据存储服务器|
 |教室电脑不弹窗|右键托盘 → 显示状态：看「未展示」计数与最近错误；打开日志排查|
 |首次启动很慢|杀毒引擎正在扫描新文件，稍等；长期可加白名单|
 |双击 exe 没反应/被拦截|检查杀毒软件隔离区；确认系统为 Windows 10 64 位+|
@@ -243,7 +250,13 @@ powershell -ExecutionPolicy Bypass -File tools\\test-v13.ps1 -ExeDir D:\\oCS接�
 
 ## 版本历史
 
-### v1.3（当前）
+### v1.4（当前）
+
+* 带格式文本渲染（Minecraft § 机制）：发送端输入实时预览；网页/桌面接收端按格式渲染
+  （16 色 + 粗/斜/下划/删除/乱码/重置，`§k` 乱码每 160ms 随机滚动）；渲染前 HTML 转义，无注入面；
+  旧数据与新版本互兼容（老端原样显示 § 码）
+
+### v1.3
 
 * 三端新增**免责声明**（首次启动必须点击「我已阅读并继续」，之后不再自动弹出；
 同意前禁用发送/接收）
@@ -255,4 +268,16 @@ powershell -ExecutionPolicy Bypass -File tools\\test-v13.ps1 -ExeDir D:\\oCS接�
 \---
 
 Copyright（c） 阳阳o2418
+
+---
+
+<div align="center">
+
+This is a Tumiliware（品牌标记采用 <a href="LICENSE-TML">T.M.L. 许可</a>，CC0）
+
+<img src="art/tml-mark.png" width="32" alt="Tumilia">
+
+<b>T</b>r<b>u</b>e. <b>Mi</b>ni. <b>Li</b>bre.
+
+</div>
 

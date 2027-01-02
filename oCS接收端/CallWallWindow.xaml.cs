@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
+using System.Windows.Documents;
 // 本项目同时引用了 WPF 与 WinForms（托盘图标），Color/Button 等类型有歧义，用别名消歧
 using WButton = System.Windows.Controls.Button;
 using WColor = System.Windows.Media.Color;
@@ -22,6 +23,7 @@ public partial class CallWallWindow : Window
     private sealed class Card
     {
         public Border Container { get; set; } = null!;
+        public TextBlock? MessText { get; set; }
         public TextBlock? CountdownText { get; set; }
         public TextBlock? HintText { get; set; }
         public WButton? CloseBtn { get; set; }
@@ -32,12 +34,14 @@ public partial class CallWallWindow : Window
 
     private readonly List<Card> _cards = new();
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(250) };
+    private readonly DispatcherTimer _obfTimer = new() { Interval = TimeSpan.FromMilliseconds(160) };
 
     public CallWallWindow()
     {
         InitializeComponent();
         MaxHeight = Math.Max(300, SystemParameters.WorkArea.Height - 60);
         _timer.Tick += (_, _) => Tick();
+        _obfTimer.Tick += (_, _) => { if (!RandomizeObfRuns()) _obfTimer.Stop(); };
         // 有"强制显示期内"的卡片时，拦截一切关闭途径（Alt+F4 等系统级关闭同样拦截）；
         // 强制期已过或全部为"仅展示"卡片时才允许关闭
         Closing += (_, e) =>
@@ -68,23 +72,131 @@ public partial class CallWallWindow : Window
             : "关闭本窗口（已展示的呼叫不会重复弹出）";
     }
 
-    /// <summary>加入一条呼叫卡片。</summary>
+    /* ---------- Minecraft § 格式渲染（v1.4） ----------
+     * §0-§9/a-f 颜色 · §l 粗 §o 斜 §n 下划 §m 删除 §k 乱码 §r 重置。
+     * 数据里存原文（含 § 码）：老版本接收端原样显示，互不影响；新端渲染后展示。 */
+    private static readonly System.Collections.Generic.Dictionary<char, WColor> McColors =
+        new System.Collections.Generic.Dictionary<char, WColor>
+    {
+        ['0'] = WColor.FromRgb(0x00, 0x00, 0x00), ['1'] = WColor.FromRgb(0x00, 0x00, 0xAA),
+        ['2'] = WColor.FromRgb(0x00, 0xAA, 0x00), ['3'] = WColor.FromRgb(0x00, 0xAA, 0xAA),
+        ['4'] = WColor.FromRgb(0xAA, 0x00, 0x00), ['5'] = WColor.FromRgb(0xAA, 0x00, 0xAA),
+        ['6'] = WColor.FromRgb(0xFF, 0xAA, 0x00), ['7'] = WColor.FromRgb(0xAA, 0xAA, 0xAA),
+        ['8'] = WColor.FromRgb(0x55, 0x55, 0x55), ['9'] = WColor.FromRgb(0x55, 0x55, 0xFF),
+        ['a'] = WColor.FromRgb(0x55, 0xFF, 0x55), ['b'] = WColor.FromRgb(0x55, 0xFF, 0xFF),
+        ['c'] = WColor.FromRgb(0xFF, 0x55, 0x55), ['d'] = WColor.FromRgb(0xFF, 0x55, 0xFF),
+        ['e'] = WColor.FromRgb(0xFF, 0xFF, 0x55), ['f'] = WColor.FromRgb(0xFF, 0xFF, 0xFF),
+    };
+    private const string ObfPool = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789#$%&@?!§±×÷";
+    private static readonly Random McRand = new();
+    
+    private sealed class McSeg
+    {
+        public string Text = "";
+        public WColor? Color;
+        public bool Bold, Italic, Underline, Strike, Obf;
+    }
+    
+    private static System.Collections.Generic.List<McSeg> ParseMcText(string raw, WColor defaultColor)
+    {
+        var segs = new System.Collections.Generic.List<McSeg>();
+        var cur = new McSeg();
+        var buf = new System.Text.StringBuilder();
+        void Flush()
+        {
+            if (buf.Length == 0) return;
+            cur.Text = buf.ToString();
+            segs.Add(cur);
+            cur = new McSeg { Color = cur.Color, Bold = cur.Bold, Italic = cur.Italic,
+                              Underline = cur.Underline, Strike = cur.Strike, Obf = cur.Obf };
+            buf.Clear();
+        }
+        for (int i = 0; i < raw.Length; i++)
+        {
+            char ch = raw[i];
+            if (ch == '§' && i + 1 < raw.Length)
+            {
+                Flush();
+                char code = char.ToLower(raw[++i]);
+                if (McColors.ContainsKey(code)) cur.Color = McColors[code];
+                else if (code == 'l') cur.Bold = true;
+                else if (code == 'o') cur.Italic = true;
+                else if (code == 'n') cur.Underline = true;
+                else if (code == 'm') cur.Strike = true;
+                else if (code == 'k') cur.Obf = true;
+                else if (code == 'r') { cur.Color = defaultColor; cur.Bold = cur.Italic = cur.Underline = cur.Strike = cur.Obf = false; }
+            }
+            else buf.Append(ch);
+        }
+        Flush();
+        return segs;
+    }
+    
+    private static TextBlock BuildMcTextBlock(string raw, WColor defaultColor, double fontSize)
+    {
+        var tb = new TextBlock
+        {
+            FontSize = fontSize,
+            FontWeight = FontWeights.Bold,
+            TextAlignment = TextAlignment.Center,
+            TextWrapping = TextWrapping.Wrap,
+            Foreground = new SolidColorBrush(defaultColor)
+        };
+        if (raw.IndexOf('§') < 0) { tb.Inlines.Add(new Run(raw)); return tb; }
+        foreach (var seg in ParseMcText(raw, defaultColor))
+        {
+            var run = new Run(seg.Text)
+            {
+                Foreground = new SolidColorBrush(seg.Color ?? defaultColor),
+                FontWeight = seg.Bold ? FontWeights.Bold : FontWeights.Normal,
+                FontStyle = seg.Italic ? FontStyles.Italic : FontStyles.Normal
+            };
+            if (seg.Underline || seg.Strike)
+            {
+                var deco = new TextDecorationCollection();
+                if (seg.Underline) deco.Add(new TextDecoration { Location = TextDecorationLocation.Underline });
+                if (seg.Strike) deco.Add(new TextDecoration { Location = TextDecorationLocation.Strikethrough });
+                run.TextDecorations = deco;
+            }
+            if (seg.Obf) run.Tag = "mc-obf"; // 乱码 Run：_obfTimer 定期随机化
+            tb.Inlines.Add(run);
+        }
+        return tb;
+    }
+    
+    /// <summary>乱码 tick：随机化所有 mc-obf Run（MC §k 效果）。返回是否还有乱码 Run。</summary>
+    private bool RandomizeObfRuns()
+    {
+        bool any = false;
+        foreach (var card in _cards)
+        {
+            if (card?.MessText == null) continue;
+            foreach (var inline in card.MessText.Inlines)
+            {
+                if (inline is Run r && "mc-obf".Equals(r.Tag as string))
+                {
+                    any = true;
+                    var buf = new System.Text.StringBuilder(r.Text.Length);
+                    for (int i = 0; i < r.Text.Length; i++)
+                        buf.Append(ObfPool[McRand.Next(ObfPool.Length)]);
+                    r.Text = buf.ToString();
+                }
+            }
+        }
+        return any;
+    }
+    
+        /// <summary>加入一条呼叫卡片。</summary>
     public void AddCall(NoticeEntry entry)
     {
         bool forced = entry.Time > 0;
 
         var panel = new StackPanel();
-        panel.Children.Add(new TextBlock
-        {
-            Text = entry.Mess,
-            FontSize = 30,
-            FontWeight = FontWeights.Bold,
-            TextAlignment = TextAlignment.Center,
-            TextWrapping = TextWrapping.Wrap,
-            Foreground = new SolidColorBrush(WColor.FromRgb(0x7C, 0x2D, 0x12))
-        });
+        var messText = BuildMcTextBlock(entry.Mess, WColor.FromRgb(0x7C, 0x2D, 0x12), 30);
+        panel.Children.Add(messText);
 
-        var card = new Card { Duration = forced ? entry.Time : 0 };
+        var card = new Card { Duration = forced ? entry.Time : 0, MessText = messText };
+        if (entry.Mess.IndexOf("§k", StringComparison.Ordinal) >= 0) _obfTimer.Start();
 
         if (forced)
         {
@@ -214,6 +326,7 @@ public partial class CallWallWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        _obfTimer.Stop();
         _timer.Stop();
         base.OnClosed(e);
     }

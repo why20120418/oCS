@@ -80,7 +80,7 @@ public partial class App
 
         ConfigStore.Load();
         Logger.Configure(ConfigStore.Current.Secret, ConfigStore.Current.User);
-        Logger.Log($"=== oCS 接收端启动（v1.3，已配置={ConfigStore.Current.IsConfigured}，--settings={_openSettingsOnStart}）===");
+        Logger.Log($"=== oCS 接收端启动（v1.4，已配置={ConfigStore.Current.IsConfigured}，--settings={_openSettingsOnStart}）===");
 
         CreateTray();
         StartIpcListener();
@@ -133,7 +133,7 @@ public partial class App
         {
             _tray = new WF.NotifyIcon
             {
-                Icon = CreateTrayIcon(),
+                Icon = LoadAppIcon(),
                 Visible = true,
                 Text = "oCS 接收端（o2418's Call Script）"
             };
@@ -156,6 +156,12 @@ public partial class App
     }
 
     /// <summary>运行期绘制托盘图标：蓝底白色 "o"（oCS），免外部图标文件。</summary>
+    private static System.Drawing.Icon LoadAppIcon()
+    {
+        try { return System.Drawing.Icon.ExtractAssociatedIcon(System.Reflection.Assembly.GetExecutingAssembly().Location) ?? CreateTrayIcon(); }
+        catch { return CreateTrayIcon(); }
+    }
+
     private static System.Drawing.Icon CreateTrayIcon()
     {
         var bmp = new System.Drawing.Bitmap(32, 32);
